@@ -194,6 +194,8 @@ function render(){
   main.prepend(bar);syncLabel()
  }
 }
+function displayName(f){return f.displayName||''}
+function pupilTitle(f){return displayName(f)?escapeText(displayName(f)):'Ученик № '+f.id}
 function draw(){
  $('#nav').innerHTML=buttons(teacher?['Ученики','Кабинет',desktop?'Синхронизация':'Публикация']:['Обзор','Расписание','Задания','Прогресс'],page,'go')
  if(teacher&&page===0){
@@ -203,13 +205,13 @@ function draw(){
   <section><h2>Мои ученики</h2><small>Выберите номер семьи из списка кодов доступа.</small>
   ${state.families.map((f,i)=>{
    const next=upcoming(f)[0]
-   return `<button class="pupil" onclick="openStudent(${i})"><span class="row"><span class="avatar">${f.id}</span><span><b>Ученик № ${f.id}</b><small>${f.grade} класс</small></span></span><small>${next?date(next.date)+' · '+next.time:'Нет занятий'}</small><small>Заданий в работе · ${list(f,1).filter(t=>!t.checked).length}</small><span class="link">Открыть ›</span></button>`
+   return `<button class="pupil" onclick="openStudent(${i})"><span class="row"><span class="avatar">${escapeText(displayName(f).slice(0,1)||f.id)}</span><span><b>${pupilTitle(f)}</b><small>${f.grade} класс</small></span></span><small>${next?date(next.date)+' · '+next.time:'Нет занятий'}</small><small>Заданий в работе · ${list(f,1).filter(t=>!t.checked).length}</small><span class="link">Открыть ›</span></button>`
   }).join('')}</section>`
   return
  }
  if(teacher&&page===2){publication();return}
  const f=family()
- main.innerHTML=`<div class="row intro"><div><h1>${teacher?'Ученик № '+f.id:state.role==='parent'?'Кабинет родителя':'Мой кабинет'}</h1><small>${f.grade} класс · Семья № ${f.id} · Подготовка к ЕГЭ</small></div>
+ main.innerHTML=`<div class="row intro"><div><h1>${teacher||displayName(f)?pupilTitle(f):state.role==='parent'?'Кабинет родителя':'Мой кабинет'}</h1><small>${f.grade} класс${displayName(f)?"":" · Семья № "+f.id} · Подготовка к ЕГЭ</small></div>
  ${teacher?'<button class="primary" onclick="edit()">＋ Добавить запись</button>':''}</div>
  <div class="tools"><div class="tabs">${buttons(subjects,subject,'switchSubject')}</div>
  ${teacher?`<select aria-label="Класс" onchange="const g=Number(this.value);save(f=>f.grade=g)">${[5,6,7,8,9,10,11].map(g=>`<option value="${g}" ${g===f.grade?'selected':''}>${g} класс</option>`).join('')}</select><button class="link" onclick="go(2)">${desktop?'Синхронизация':dirty?'Черновик · Публикация':'Публикация'} →</button>`:''}</div>
@@ -292,7 +294,7 @@ function edit(i=-1,type=0){
  if(desktop&&(busy||blocked)){alert(notice);return}
  if(!teacher)return
  const x=family().items[i]||{type,date:iso(),time:'17:00',title:'',note:'',value:0}
- popup('Ученик № '+family().id,`<small>${subjects[subject]}</small>
+ popup(pupilTitle(family()),`<small>${subjects[subject]}</small>
  <form id="edit"><label>Тип записи<select name="kind">${types.map((s,t)=>`<option value="${t}" ${x.type===t?'selected':''}>${s}</option>`).join('')}</select></label>
  <label>Тема или название<input name="topic" required maxlength="100" value="${escapeText(x.title)}"></label>
  <label><span id="when"></span><input type="date" name="day" required value="${x.date}"></label>
