@@ -34,6 +34,78 @@ async function pack(data,key){
  return [...rows,await seal(data,key)]
 }
 let state,key,teacher,student=0,subject=0,page=0,rev,version,dirty=false,session,timer,busy=false
+const bridge=window.chrome?.webview
+const desktop=!!bridge&&window.location.origin==='https://cabinet.invalid'
+let blobId,notice='',reading=false,remoteBase,blocked=false
+function requestGit(msg){
+ return new Promise((resolve,reject)=>{
+  function receive(e){
+   bridge.removeEventListener('message',receive)
+   const [id,data]=e.data.split('|')
+   if(id==='error')reject(Error(data))
+   else resolve({id,data})
+  }
+  bridge.addEventListener('message',receive)
+  bridge.postMessage(msg)
+ })
+}
+async function loadVault(){
+ if(desktop){
+  const res=await requestGit('read')
+  blobId=res.id
+  return JSON.parse(res.data)
+ }
+ const response=await fetch('./vault.json?min='+Math.floor(Date.now()/60000),{cache:'no-store',credentials:'omit'})
+ if(!response.ok)throw Error()
+ return response.json()
+}
+function syncLabel(){
+ const el=$('#syncMessage')
+ if(el)el.textContent=notice
+}
+async function publishNow(){
+ if(!desktop||!teacher||!dirty||blocked||!state)return
+ const token=session,submitted=state
+ notice='Отправляем изменения…';syncLabel()
+ try{
+  const packed=await pack(submitted,key)
+  if(token!==session)return
+  const result=await requestGit('save|'+blobId+'|'+JSON.stringify(packed))
+  if(token!==session)return
+  blobId=result.id;rev=submitted.rev;remoteBase=rev;dirty=false
+  notice='Отправлено · Сайт обновится через несколько минут'
+  try{localStorage.removeItem(draftKey)}catch{}
+ }catch(e){
+  if(token!==session)return
+  blocked=e.message==='conflict'
+  notice=blocked?'На сайте уже есть изменения. Черновик сохранён. Войдите заново и сравните версии.':e.message==='size'?'Архив слишком большой. Сократите объём записей.':'Сбой отправки. Черновик сохранён. Проверьте сеть и вход в GitHub, затем повторите.'
+ }
+ if(session===token)render()
+}
+async function retry(){
+ if(busy||blocked)return
+ busy=true
+ try{await publishNow()}finally{busy=false}
+}
+async function refreshFamily(){
+ if(reading||!state||teacher||desktop||document.hidden)return
+ reading=true
+ const token=session,previous=state,k=key
+ try{
+  const rows=await loadVault(),idx=(Number(previous.family.id)-1)*2+(previous.role==='parent'?1:0)
+  const updated=await read(rows[idx],k)
+  if(token!==session||updated.role!==previous.role||updated.family.id!==previous.family.id)return
+  if(JSON.stringify(previous)!==JSON.stringify(updated)){
+   state=updated;marks.clear();render()
+   $('#fresh').textContent='Кабинет обновлён · '+new Date().toLocaleTimeString('ru-RU')
+  }else if($('#fresh').dataset.offline){$('#fresh').textContent='Синхронизация восстановлена';delete $('#fresh').dataset.offline}
+ }catch{if(token===session&&$('#fresh')){$('#fresh').textContent='Нет связи. Повторим через минуту.';$('#fresh').dataset.offline='1'}}
+ finally{reading=false}
+}
+if(window.setInterval&&!desktop){
+ window.setInterval(refreshFamily,60000)
+ document.addEventListener('visibilitychange',refreshFamily)
+}
 const marks=new Set()
 function mark(i){if(state.role!=='student')return;marks.has(i)?marks.delete(i):marks.add(i);render()}
 const draftKey='ege-danila-teacher-v1',modal=$('#modal'),main=$('#workspace')
@@ -46,7 +118,7 @@ function popup(title,body){
 }
 function resetTimer(){clearTimeout(timer);if(state)timer=setTimeout(logout,3600000)}
 function logout(){
- clearTimeout(timer);marks.clear();session=null;state=key=null;dirty=busy=false;student=subject=page=0
+ if(desktop&&busy)return;notice='';blocked=false;clearTimeout(timer);marks.clear();session=null;state=key=null;dirty=busy=false;student=subject=page=0
  modal.close();modal.innerHTML=main.innerHTML=$('#nav').innerHTML=$('#role').textContent=''
  $('#portal').hidden=true;$('#login').hidden=false;$('#code').value=''
 }
@@ -56,36 +128,37 @@ async function login(e){
  button.disabled=true;error.textContent=''
  const token=session={}
  try{
-  const response=await fetch('./vault.json',{cache:'no-store',credentials:'omit'})
-  if(!response.ok)throw Error()
-  const result=await unlock(input.value.trim(),await response.json())
+  const result=await unlock(input.value.trim(),await loadVault())
   if(session!==token)return
   if(!result){error.textContent='Код не подошёл. Скопируйте его целиком.';return}
   input.value=''
   let data=result.data
   teacher=data.role==='teacher'
+  if(desktop&&!teacher){error.textContent='Используйте код преподавателя.';return}
   if(teacher){
-   rev=data.rev
+   remoteBase=rev=data.rev
    let stored
    try{stored=localStorage.getItem(draftKey)}catch{throw Error('storage')}
    if(stored){
     const draft=await read(stored,result.key)
     if(draft.data.rev===rev){localStorage.removeItem(draftKey)}else{
      if(draft.base===rev||confirm('На сайте другая версия. Открыть местный черновик вместо опубликованной версии?')){
-      data=draft.data;dirty=true
+      data=draft.data;dirty=true;remoteBase=draft.base;blocked=desktop&&remoteBase!==rev
      }
     }
    }
   }
   if(session!==token)return
   key=result.key;state=data;version=state.rev
+  notice=blocked?'Конфликт версий. Здесь показан старый черновик только для чтения. Войдите заново и выберите версию сайта.':dirty?'Сохранён черновик · Отправьте его семьям':'Синхронизировано с GitHub'
   $('#role').textContent=teacher?'Данила':state.role==='parent'?'Родитель':'Ученик'
   render();$('#login').hidden=true;$('#portal').hidden=false;resetTimer()
- }catch(err){logout();error.textContent=err.message==='storage'?'Разрешите хранение черновиков в браузере.':'Не удалось открыть кабинет. Обновите страницу.'}
+ }catch(err){logout();error.textContent=err.message==='storage'?'Разрешите хранение черновиков в браузере.':desktop?'Не удалось получить данные. Проверьте интернет и доступ к GitHub.':'Не удалось открыть кабинет. Обновите страницу.'}
  finally{button.disabled=false}
 }
 async function save(change){
- if(busy||!teacher||!state)return
+ if(blocked){alert(notice);return}
+ if(busy||!teacher||!state){if(busy)alert('Дождитесь окончания отправки.');return}
  busy=true
  const token=session
  try{
@@ -101,22 +174,30 @@ async function save(change){
   }
   if(token!==session)return
   localStorage.setItem(draftKey,record)
-  state=next;version=next.rev;dirty=true;modal.close();render()
+  state=next;version=next.rev;dirty=true;modal.close();render();if(desktop)await publishNow()
  }catch(err){alert(err.message==='conflict'?'Черновик изменён в другой вкладке. Войдите заново.':'Изменения не сохранены. Проверьте свободное место в браузере.')}
  finally{busy=false}
 }
-function go(n){page=n;render()}
-function openStudent(n){student=n;subject=0;go(1)}
+function go(n){if(desktop&&busy)return;page=n;render()}
+function openStudent(n){if(desktop&&busy)return;student=n;subject=0;go(1)}
 function switchSubject(n){subject=n;render()}
 function list(f,type,s){
  return f.items.filter(x=>x.type===type&&(s===undefined||x.subject===s)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))
 }
 function upcoming(f,s){return list(f,0,s).filter(x=>x.date>=iso())}
 function render(){
- $('#nav').innerHTML=buttons(teacher?['Ученики','Кабинет','Публикация']:['Обзор','Расписание','Задания','Прогресс'],page,'go')
+ draw()
+ if(desktop&&teacher){
+  const bar=document.createElement('div')
+  bar.className='notice row';bar.innerHTML='<span id="syncMessage" role="status"></span>'+(dirty&&!blocked?'<button class="link" onclick="retry()">Отправить</button>':'')
+  main.prepend(bar);syncLabel()
+ }
+}
+function draw(){
+ $('#nav').innerHTML=buttons(teacher?['Ученики','Кабинет',desktop?'Синхронизация':'Публикация']:['Обзор','Расписание','Задания','Прогресс'],page,'go')
  if(teacher&&page===0){
   const all=state.families.flatMap(f=>f.items)
-  main.innerHTML=`<div class="row intro"><div><h1>Добрый день, Данила!</h1><small>Кабинет преподавателя · ${date(iso())}</small></div><button class="primary" onclick="go(2)">${dirty?'Опубликовать изменения':'Публикация'} →</button></div>
+  main.innerHTML=`<div class="row intro"><div><h1>Добрый день, Данила!</h1><small>Кабинет преподавателя · ${date(iso())}</small></div><button class="primary" onclick="go(2)">${desktop?'Синхронизация':dirty?'Опубликовать изменения':'Публикация'} →</button></div>
   <div class="summary">${[['Учеников',state.families.length],['Занятий сегодня',all.filter(x=>!x.type&&x.date===iso()).length],['Заданий в работе',all.filter(x=>x.type===1&&!x.checked).length]].map(([t,n])=>`<section><b>${n}</b><small>${t}</small></section>`).join('')}</div>
   <section><h2>Мои ученики</h2><small>Выберите номер семьи из списка кодов доступа.</small>
   ${state.families.map((f,i)=>{
@@ -130,9 +211,9 @@ function render(){
  main.innerHTML=`<div class="row intro"><div><h1>${teacher?'Ученик № '+f.id:state.role==='parent'?'Кабинет родителя':'Мой кабинет'}</h1><small>${f.grade} класс · Семья № ${f.id} · Подготовка к ЕГЭ</small></div>
  ${teacher?'<button class="primary" onclick="edit()">＋ Добавить запись</button>':''}</div>
  <div class="tools"><div class="tabs">${buttons(subjects,subject,'switchSubject')}</div>
- ${teacher?`<select aria-label="Класс" onchange="const g=Number(this.value);save(f=>f.grade=g)">${[5,6,7,8,9,10,11].map(g=>`<option value="${g}" ${g===f.grade?'selected':''}>${g} класс</option>`).join('')}</select><button class="link" onclick="go(2)">${dirty?'Черновик сохранён · ':''}Публикация →</button>`:''}</div>
+ ${teacher?`<select aria-label="Класс" onchange="const g=Number(this.value);save(f=>f.grade=g)">${[5,6,7,8,9,10,11].map(g=>`<option value="${g}" ${g===f.grade?'selected':''}>${g} класс</option>`).join('')}</select><button class="link" onclick="go(2)">${desktop?'Синхронизация':dirty?'Черновик · Публикация':'Публикация'} →</button>`:''}</div>
  <div class="grid">${(teacher||!page?[0,1,2,3]:page===3?[2,3]:[page-1]).map(t=>block(f,t)).join('')}</div>
- <footer>${teacher?'Используйте номера учеников. Не вводите ФИО, контакты и другие персональные данные.':'Данные обновляет Данила. Чтобы увидеть изменения, выйдите и войдите снова.'}</footer>`
+ <footer>${teacher?'Используйте номера учеников. Не вводите ФИО, контакты и другие персональные данные.':'<span id="fresh">Проверяем обновления каждую минуту.</span>'}</footer>`
 }
 function graph(records){
  const samples=records.slice(0,5).reverse()
@@ -156,6 +237,7 @@ function block(f,t){
  }).join('')||'<p class="empty">Пока нет записей</p>'}</section>`
 }
 function edit(i=-1,type=0){
+ if(desktop&&(busy||blocked)){alert(notice);return}
  if(!teacher)return
  const x=family().items[i]||{type,date:iso(),time:'17:00',title:'',note:'',value:0}
  popup('Ученик № '+family().id,`<small>${subjects[subject]}</small>
@@ -187,7 +269,11 @@ function edit(i=-1,type=0){
  }
 }
 function publication(){
- main.innerHTML=`<h1>Публикация</h1><p class="notice">${dirty?'Черновик сохранён в этом браузере. После публикации войдите заново для проверки.':'Открыта опубликованная версия.'}</p>
+ if(desktop){
+  main.innerHTML='<h1>Синхронизация</h1><section style="margin-top:20px"><h2>Автоматическая отправка</h2><p>После сохранения приложение шифрует кабинеты и отправляет их в GitHub. Открытые кабинеты учеников и родителей проверяют обновления каждую минуту.</p><p class="notice">Дождитесь подтверждения отправки перед выходом. Компьютер можно выключить после отправки.</p><button class="link" onclick="go(0)">← К ученикам</button></section>'
+  return
+ }
+ main.innerHTML=`<h1>Публикация</h1><p>Автоматическая отправка доступна в приложении преподавателя для Windows. В браузере изменения сохраняются отдельно.</p><p class="notice">${dirty?'Черновик сохранён в этом браузере. После публикации войдите заново для проверки.':'Открыта опубликованная версия.'}</p>
  <section><h2>Как передать изменения семьям</h2>
  <ol><li>Скачайте зашифрованный файл со всеми десятью кабинетами.</li>
  <li>Откройте <a href="https://github.com/vou1k/ege-danila/upload/main" target="_blank" rel="noopener noreferrer">загрузку в GitHub ↗</a>. Перетащите только файл <b>vault.json</b>. Если браузер добавил к названию цифру, сначала верните исходное имя.</li>
