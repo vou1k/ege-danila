@@ -28,3 +28,13 @@ a{color:#345fea}
 .notice{background:#edf3ff;border-radius:12px;padding:14px;margin:18px 0;font-size:14px}
 #modal .close{margin-left:auto}
 @media(max-width:700px){.summary{gap:7px}.summary section{padding:12px}.summary small{font-size:12px}.summary b{font-size:23px}.pupil{grid-template-columns:1fr auto}.pupil>small{display:none}.row.intro{gap:15px}#portal button{font-size:14px}.bar .logo{font-size:16px}.bar .row{gap:5px}#role{font-size:12px}.item{flex-wrap:wrap}.item>div:nth-child(2){min-width:60%}.tools{gap:8px}.grid section{padding:16px}}
+#materials{min-width:0;margin:14px 0;padding:12px;border:1px solid #d6deef;border-radius:12px}
+#materials legend{font-weight:600;font-size:15px}
+#materials small,.files{overflow-wrap:anywhere}
+#materials small{font-size:13px}
+#materials label{margin:8px 0}
+#materials input[type=file]{font-size:13px;padding:8px}
+#materials button{font-size:13px}
+.files{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:8px;font-size:14px}
+#portal .files button{color:#315cf5;text-align:left;max-width:100%;padding:0}
+#modal:has(#materials:not([hidden])){width:min(540px,95vw);max-height:92dvh}

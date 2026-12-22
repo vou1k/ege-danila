@@ -70,7 +70,8 @@ async function publishNow(){
  try{
   const packed=await pack(submitted,key)
   if(token!==session)return
-  const result=await requestGit('save|'+blobId+'|'+JSON.stringify(packed))
+  const ids=[...new Set(submitted.families.flatMap(f=>f.items.flatMap(x=>(x.files||[]).map(file=>file.id))))]
+  const result=await requestGit('save|'+blobId+'|'+JSON.stringify(packed)+'|'+ids.join(','))
   if(token!==session)return
   blobId=result.id;rev=submitted.rev;remoteBase=rev;dirty=false
   notice='Отправлено · Сайт обновится через несколько минут'
@@ -233,9 +234,60 @@ function block(f,t){
  ${t===2?graph(arr):""}
  ${arr.map(x=>{
  const i=f.items.indexOf(x)
- return `<div class="item"><div class="icon ${subject?'code':''}">${t<2?(subject?'&lt;/&gt;':'√x'):x.value+(t===3?'%':'')}</div><div><strong>${escapeText(x.title)}</strong><small>${t===1?'До ':''}${date(x.date)} ${t===0?'· '+x.time:''} ${t===1&&x.checked?'· Выполнено':''}</small><p>${escapeText(x.note)}</p>${state.role==='student'&&t===1&&!x.checked?`<button class="link" onclick="mark(${i})">${marks.has(i)?'✓ Готово · Отменить':'Отметить до выхода'}</button>`:''}${t>=2?`<div class="track"><div style="width:${x.value}%"></div></div>`:''}</div>${teacher?`<button class="link" onclick="edit(${i})">Изменить</button>`:''}</div>`
+ return `<div class="item"><div class="icon ${subject?'code':''}">${t<2?(subject?'&lt;/&gt;':'√x'):x.value+(t===3?'%':'')}</div><div><strong>${escapeText(x.title)}</strong><small>${t===1?'До ':''}${date(x.date)} ${t===0?'· '+x.time:''} ${t===1&&x.checked?'· Выполнено':''}</small><p>${escapeText(x.note)}</p>${t===1?homeworkLinks(x,i):''}${state.role==='student'&&t===1&&!x.checked?`<button class="link" onclick="mark(${i})">${marks.has(i)?'✓ Готово · Отменить':'Отметить до выхода'}</button>`:''}${t>=2?`<div class="track"><div style="width:${x.value}%"></div></div>`:''}</div>${teacher?`<button class="link" onclick="edit(${i})">Изменить</button>`:''}</div>`
  }).join('')||'<p class="empty">Пока нет записей</p>'}</section>`
 }
+const formats=['pdf','png','jpg','jpeg','webp','docx','xlsx','pptx','txt','csv','py','sb3','zip']
+function safeLink(text){
+ if(!text)return ''
+ try{const u=new URL(text);if(u.protocol==='https:'&&!u.username&&!u.password)return u.href}catch{}
+ return ''
+}
+function homeworkLinks(x,i){
+ const links=(x.files||[]).map((f,n)=>desktop?`<small>📎 ${escapeText(f.name)}</small>`:`<button type="button" class="link" onclick="downloadWork(${i},${n},this)">↓ ${escapeText(f.name)} · ${Math.ceil(f.size/1024)} КБ</button>`)
+ for(const [field,title] of [['resource','Материалы задания'],['submitUrl','Сдать решение']]){
+  const url=safeLink(x[field])
+  if(url)links.push(desktop?`<small>${title} · ${escapeText(new URL(url).hostname)}</small>`:`<a href="${escapeText(url)}" target="_blank" rel="noopener noreferrer">${title} ↗</a>`)
+ }
+ return links.length?'<div class="files">'+links.join('')+'</div>':''
+}
+async function encodeWork(file){
+ const raw=crypto.getRandomValues(new Uint8Array(32)),iv=crypto.getRandomValues(new Uint8Array(12))
+ const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},await keyFor(raw),await file.arrayBuffer())
+ const bytes=new Uint8Array(12+cipher.byteLength)
+ bytes.set(iv);bytes.set(new Uint8Array(cipher),12)
+ const data=to64(bytes)
+ const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))),n=>n.toString(16).padStart(2,'0')).join('')
+ return {meta:{id,key:to64(raw),name:file.name,size:file.size},data}
+}
+async function decodeWork(file,data){
+ const b=from64(data)
+ return crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},await keyFor(from64(file.key)),b.subarray(12))
+}
+async function downloadWork(i,n,btn){
+ const file=family().items[i].files[n],ctx=session
+ btn.disabled=true
+ try{
+  if(!/^[a-f0-9]{64}$/.test(file.id))throw Error()
+  const res=await fetch('./materials/'+file.id+'.bin',{credentials:'omit',redirect:'error'})
+  if(!res.ok)throw Error()
+  const bytes=await decodeWork(file,await res.text())
+  if(ctx!==session||!btn.isConnected)return
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}))
+  a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ }catch{alert('Файл недоступен. Обновите страницу через минуту и попробуйте снова.')}
+ finally{btn.disabled=false}
+}
+function attachmentFields(x){
+ return `<fieldset id="materials"><legend>Материалы задания</legend><div id="attached"></div>
+ ${desktop?`<label>Прикрепить файлы<input type="file" multiple name="uploads" accept="${formats.map(v=>'.'+v).join(',')}"></label><small>До 5 файлов, каждый до 10 МБ. PDF, изображения, документы, таблицы, код или ZIP.</small>`:'<small>Файлы с компьютера можно прикрепить в приложении преподавателя.</small>'}
+ <label>Ссылка на материалы<input type="url" name="resource" placeholder="https://…" maxlength="1500" value="${escapeText(x.resource||'')}"></label>
+ <label>Ссылка для сдачи решения<input type="url" name="submitUrl" placeholder="https://…" maxlength="1500" value="${escapeText(x.submitUrl||'')}"></label>
+ <small>Для ответов укажите форму или папку, где ученик может загрузить работу без доступа к чужим файлам.</small>
+ <p role="alert" class="danger" id="fileStatus"></p></fieldset>`
+}
+
 function edit(i=-1,type=0){
  if(desktop&&(busy||blocked)){alert(notice);return}
  if(!teacher)return
@@ -247,24 +299,65 @@ function edit(i=-1,type=0){
  <label id="time">Начало занятия<input type="time" name="clock" value="${x.time||'17:00'}"></label>
  <label id="result"><span></span><input type="number" name="points" min="0" max="100" value="${x.value}"></label>
  <label>Задание или комментарий<textarea name="note" maxlength="2000">${escapeText(x.note)}</textarea></label>
+ ${attachmentFields(x)}
  <label id="check"><input type="checkbox" name="checked" style="width:auto;display:inline" ${x.checked?'checked':''}> Выполнено</label>
  <div class="row"><button class="primary">Сохранить</button>${i>=0?'<button type="button" class="danger" id="remove">Удалить</button>':''}</div></form>`)
  const form=$('#edit'),fields=form.elements
+ const files=[...(x.files||[])]
+ function showFiles(){
+  $('#attached').innerHTML=files.map((f,n)=>`<div class="row"><small>${escapeText(f.name)}</small><button type="button" class="danger" data-file="${n}">Убрать</button></div>`).join('')
+ }
+ $('#attached').onclick=e=>{if(e.target.dataset.file!==undefined){files.splice(+e.target.dataset.file,1);showFiles()}}
+ showFiles()
  function update(){
   const t=+fields.kind.value
   $('#when').textContent=t===1?'Сдать до':'Дата'
   $('#time').hidden=t!==0;fields.clock.required=t===0
-  $('#check').hidden=t!==1
+  $('#check').hidden=t!==1;$('#materials').hidden=$('#materials').disabled=t!==1
   $('#result').hidden=t<2;fields.points.required=t>=2
   $('#result span').textContent=t===2?'Балл ЕГЭ (0–100)':'Освоение темы (%)'
  }
  fields.kind.onchange=update;update()
  if(i>=0)$('#remove').onclick=()=>{if(confirm('Удалить запись?'))save(f=>f.items.splice(i,1))}
- form.onsubmit=e=>{
+ form.onsubmit=async e=>{
   e.preventDefault()
   const t=Number(fields.kind.value)
   if(!fields.topic.value.trim()){fields.topic.focus();return}
   const record={subject,type:t,title:fields.topic.value.trim(),date:fields.day.value,time:t===0?fields.clock.value:'',note:fields.note.value.trim(),value:t>=2?+fields.points.value:0,checked:t===1&&fields.checked.checked}
+  if(t===1){
+   const status=$('#fileStatus'),chosen=Array.from(fields.uploads?.files||[])
+   for(const name of ['resource','submitUrl']){
+    const text=fields[name].value.trim()
+    if(text&&!safeLink(text)){status.textContent='Используйте ссылку https:// без пароля.';return}
+    if(text)record[name]=safeLink(text)
+   }
+   if(files.length+chosen.length>5){status.textContent='Можно прикрепить до 5 файлов.';return}
+   for(const file of chosen){
+    if(!file.size||file.size>10485760||!formats.includes(file.name.split('.').pop().toLowerCase())){
+     status.textContent='Проверьте размер и формат файла '+file.name;return
+    }
+   }
+   record.files=[...files]
+   const ctx=session
+   if(chosen.length){
+    if(busy)return
+    busy=true
+    const controls=[...modal.querySelectorAll('button,input,textarea,select')]
+    controls.forEach(el=>el.disabled=true)
+    modal.oncancel=e=>e.preventDefault()
+    try{
+     for(const file of chosen){
+      status.textContent='Шифрование файла '+file.name
+      const {meta,data}=await encodeWork(file)
+      await requestGit('file|'+meta.id+'|'+data)
+      record.files.push(meta)
+     }
+    }catch{status.textContent='Не удалось прикрепить файл. Повторите попытку.';return}
+    finally{busy=false;modal.oncancel=null;controls.forEach(el=>el.disabled=false)}
+    if(ctx!==session)return
+    status.textContent=''
+   }
+  }
   save(f=>{if(i===-1)f.items.push(record);else f.items[i]=record})
  }
 }
