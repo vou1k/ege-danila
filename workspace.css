@@ -1,0 +1,30 @@
+#login{padding:20px;margin:auto}
+#portal button{font-size:15px}
+#workspace{padding-bottom:80px}
+#workspace .primary, dialog .primary{margin:0}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:26px 0}
+.summary section{padding:20px 24px}
+.summary b{display:block;font-size:30px}
+.summary section:first-child{background:#e8efff;color:#2856d5;border-color:#dbe5ff}
+.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:20px 0}
+.tools .tabs{margin-right:auto}
+.pupil{display:grid;grid-template-columns:1.4fr 1fr 1fr auto;align-items:center;gap:12px;width:100%;text-align:left;padding:15px 0;border-top:1px solid #eef0f6}
+.pupil:first-of-type{margin-top:16px}
+.pupil .row{justify-content:start}
+.pupil b{display:block}
+h1+small{display:block;margin-top:5px}
+#workspace .item{align-items:flex-start}
+.item div{min-width:0;overflow-wrap:anywhere}
+.item p,dialog p{white-space:pre-wrap;overflow-wrap:anywhere}
+.item p{font-size:15px;margin-top:6px}
+#workspace .item button{font-size:14px}
+.empty{padding:25px 0 8px;color:#667590;font-size:15px}
+dialog label{display:block;margin:12px 0;font-size:14px}
+dialog input,dialog textarea,dialog select,.tools select{font:inherit;display:block;width:100%;border:1px solid #d6deef;border-radius:10px;padding:10px;margin-top:5px;background:white;color:#182440}
+.tools select{width:auto;margin:0}
+dialog textarea{resize:vertical;min-height:110px}
+.danger{color:#bd3548}
+a{color:#345fea}
+.notice{background:#edf3ff;border-radius:12px;padding:14px;margin:18px 0;font-size:14px}
+#modal .close{margin-left:auto}
+@media(max-width:700px){.summary{gap:7px}.summary section{padding:12px}.summary small{font-size:12px}.summary b{font-size:23px}.pupil{grid-template-columns:1fr auto}.pupil>small{display:none}.row.intro{gap:15px}#portal button{font-size:14px}.bar .logo{font-size:16px}.bar .row{gap:5px}#role{font-size:12px}.item{flex-wrap:wrap}.item>div:nth-child(2){min-width:60%}.tools{gap:8px}.grid section{padding:16px}}

@@ -3,66 +3,25 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <title>Вход · ЕГЭ с Данилой</title>
-<style>
+<link rel="stylesheet" href="portal.css"><style>
 *{box-sizing:border-box}body{margin:0;color:#182440;font:16px/1.5 "Segoe UI",Arial,sans-serif;background:#f6f8fd}
-main{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:20px}
-form{width:min(440px,100%);background:white;padding:clamp(22px,6vw,42px);border:1px solid #e4e9f4;border-radius:24px;box-shadow:0 12px 50px #2345930a}
+#login{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:20px}
+#login form{width:min(440px,100%);background:white;padding:clamp(22px,6vw,42px);border:1px solid #e4e9f4;border-radius:24px;box-shadow:0 12px 50px #2345930a}
 .brand{font-size:19px;font-weight:700;display:flex;align-items:center;gap:12px}
-h1{font-size:28px;letter-spacing:-.8px;line-height:1.2;margin:34px 0 10px}p{color:#63728b;margin:0 0 24px}label{font-weight:600;font-size:14px}
-input,button{width:100%;font:inherit;padding:13px;border-radius:11px}
-input{margin:7px 0 0;border:1px solid #cbd4e4;outline-color:#345fe9}
-button{color:white;background:#345fea;cursor:pointer;border:none;font-weight:600;margin-top:18px}
-button:hover{background:#234bd2}button:disabled{opacity:.6}
-small{display:block;color:#697691;margin-top:20px}#error{color:#b12237;font-size:14px;margin-top:6px}
-iframe{position:fixed;inset:0;border:none;width:100%;height:100%;background:#f6f8fd} [hidden]{display:none}
-</style></head>
-<body><main><form method="post">
+#login h1{font-size:28px;letter-spacing:-.8px;line-height:1.2;margin:34px 0 10px}#login p{color:#63728b;margin:0 0 24px}#login label{font-weight:600;font-size:14px}
+#login input,#login button{width:100%;font:inherit;padding:13px;border-radius:11px}
+#login input{margin:7px 0 0;border:1px solid #cbd4e4;outline-color:#345fe9}
+#login button{color:white;background:#345fea;cursor:pointer;border:none;font-weight:600;margin-top:18px}
+#login button:hover{background:#234bd2}button:disabled{opacity:.6}
+#login small{display:block;color:#697691;margin-top:20px}#error{color:#b12237;font-size:14px;margin-top:6px}
+[hidden]{display:none!important}
+</style>
+<link rel="stylesheet" href="workspace.css"></head><body><main id="login"><form method="post">
 <div class="brand"><svg width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#365ff2"/><path d="M8 11H25L16 25H28M8 18H16" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>ЕГЭ с Данилой</div>
-<h1>Личный кабинет</h1><p>Для учеников и родителей</p>
+<h1>Личный кабинет</h1><p>Для учеников, родителей и преподавателя</p>
 <label for="code">Личный код доступа</label>
 <input id="code" type="password" placeholder="Вставьте код от Данилы" required maxlength="64" autocomplete="off" spellcheck="false">
 <div id="error" role="alert"></div>
-<button>Войти</button><small>У ученика и родителя разные коды. Если вы потеряли свой, обратитесь к Даниле.</small>
+<button>Войти</button><small>У каждого свой код. Если вы потеряли свой, обратитесь к Даниле.</small>
 </form></main>
-<script>
-async function unlock(code,records){
- if(!/^[A-Za-z0-9_-]{32}$/.test(code))return null
- const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code))
- const key=await crypto.subtle.importKey('raw',hash,'AES-GCM',false,['decrypt'])
- for(const record of records){
-  const bytes=Uint8Array.from(atob(record),c=>c.charCodeAt(0))
-  try{
-   const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12))
-   return new TextDecoder().decode(data)
-  }catch(e){if(e.name!=='OperationError')throw e}
- }
- return null
-}
-const main=document.querySelector('main'),input=document.querySelector('input'),errorBox=document.querySelector('#error'),button=document.querySelector('button')
-let frame,timer
-function logout(){
- clearTimeout(timer)
- frame?.remove();frame=null;main.hidden=false;input.value='';input.focus()
-}
-window.addEventListener('message',e=>{if(frame&&e.source===frame.contentWindow&&e.data==='logout')logout()})
-window.addEventListener('pagehide',logout)
-document.querySelector('form').onsubmit=async e=>{
- e.preventDefault()
- if(button.disabled||frame)return
- button.disabled=true;errorBox.textContent=''
- try{
-  const response=await fetch('./vault.json',{cache:'no-store',credentials:'omit'})
-  if(!response.ok)throw Error()
-  const html=await unlock(input.value.trim(),await response.json())
-  if(!html){errorBox.textContent='Код не подошёл. Скопируйте его целиком.';input.select();return}
-  input.value=''
-  frame=document.createElement('iframe')
-  frame.title='Личный кабинет'
-  frame.setAttribute('sandbox','allow-scripts')
-  frame.srcdoc=html
-  main.hidden=true;document.body.append(frame)
-  timer=setTimeout(logout,60*60*1000)
- }catch{errorBox.textContent='Не удалось загрузить кабинет. Проверьте соединение и обновите страницу.'}
- finally{button.disabled=false}
-}
-</script></body></html>
+<div id="portal" hidden><header><div class="bar"><div class="logo"><svg width="35" height="35" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#365ff2"/><path d="M8 11H25L16 25H28M8 18H16" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>ЕГЭ с Данилой</div><nav id="nav"></nav><div class="row"><small id="role"></small><button class="link" id="exit">Выйти</button></div></div></header><main id="workspace"></main></div><dialog id="modal"></dialog><script src="portal.js"></script></body></html>
